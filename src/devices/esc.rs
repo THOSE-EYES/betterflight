@@ -36,3 +36,23 @@ pub trait SpeedController {
     /// ```
     fn set_throttle(&mut self, value: Self::Duty);
 }
+
+// A trait, used for multi-ESC implementations
+pub trait ComboSpeedController {
+    type Duty;
+    type Channel;
+
+    /// Sets the throttle of the  motor on the specified channel
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use devices::esc::pwm::PwmComboController;
+    /// use devices::esc::SpeedController;
+    ///
+    /// let p = embassy_stm32::init(Default::default());
+    /// let mut esc = PwmComboController::new(p.TIM1, p.PA8, p.PA9, p.PA10, p.PA11);
+    /// esc.set_throttle_ch(1500, Channel::Ch1);
+    /// ```
+    fn set_throttle_ch(&mut self, value: Self::Duty, channel: Self::Channel);
+}

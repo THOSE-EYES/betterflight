@@ -23,6 +23,7 @@ use embassy_stm32::timer::{CaptureCompare16bitInstance, Channel};
 use embassy_stm32::timer::{Channel1Pin, Channel2Pin, Channel3Pin, Channel4Pin, CountingMode};
 use embassy_stm32::Peripheral;
 
+use crate::devices::esc::ComboSpeedController;
 use crate::devices::esc::SpeedController;
 
 const FREQENCY: Hertz = embassy_stm32::time::Hertz(490);
@@ -217,5 +218,108 @@ where
     /// ```
     fn set_throttle(&mut self, value: Self::Duty) {
         self.pwm.set_duty(self.channel, value);
+    }
+}
+
+// An implementation of the interface to 4 ESCs, which are controlled by a PWM signal
+pub struct PwmComboController<'a, C> {
+    // An object used for interfacing with PWM controller
+    pwm: SimplePwm<'a, C>,
+}
+
+impl<'a, C> PwmComboController<'a, C>
+where
+    C: CaptureCompare16bitInstance,
+{
+    /// Create a controller that uses all the channels of the timer
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use devices::esc::pwm::PwmController;
+    /// use devices::esc::SpeedController;
+    ///
+    /// let p = embassy_stm32::init(Default::default());
+    /// let mut esc = PwmComboController::new(p.TIM1, p.PA8, p.PA9, p.PA10, p.PA11);
+    /// ```
+    pub fn new<V>(
+        timer: V,
+        pin_1: impl Channel1Pin<C>,
+        pin_2: impl Channel2Pin<C>,
+        pin_3: impl Channel3Pin<C>,
+        pin_4: impl Channel4Pin<C>,
+    ) -> Self
+    where
+        V: Peripheral<P = C> + 'a,
+    {
+        let mut pwm = SimplePwm::new(
+            timer,
+            Some(PwmPin::new_ch1(pin_1, OutputType::PushPull)),
+            Some(PwmPin::new_ch2(pin_2, OutputType::PushPull)),
+            Some(PwmPin::new_ch3(pin_3, OutputType::PushPull)),
+            Some(PwmPin::new_ch4(pin_4, OutputType::PushPull)),
+            FREQENCY,
+            CountingMode::EdgeAlignedUp,
+        );
+
+        // Enable all the channels
+        for &channel in &[Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4] {
+            pwm.enable(channel);
+        }
+
+        // Set the minimum throttle to arm the motors
+        let mut controller = Self { pwm };
+        controller.set_throttle(1000);
+
+        controller
+    }
+}
+
+impl<'a, C> SpeedController for PwmComboController<'a, C>
+where
+    C: CaptureCompare16bitInstance,
+{
+    type Duty = <SimplePwm<'a, C> as embedded_hal::Pwm>::Duty;
+
+    /// Sets the throttle of the connected motor
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use devices::esc::pwm::PwmComboController;
+    /// use devices::esc::SpeedController;
+    ///
+    /// let p = embassy_stm32::init(Default::default());
+    /// let mut esc = PwmComboController::new(p.TIM1, p.PA8, p.PA9, p.PA10, p.PA11);
+    /// esc.set_throttle(1500);
+    /// ```
+    fn set_throttle(&mut self, value: Self::Duty) {
+        for &channel in &[Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4] {
+            self.pwm.set_duty(channel, value);
+        }
+    }
+}
+
+impl<'a, C> ComboSpeedController for PwmComboController<'a, C>
+where
+    C: CaptureCompare16bitInstance,
+{
+    type Duty = <SimplePwm<'a, C> as embedded_hal::Pwm>::Duty;
+    type Channel = <SimplePwm<'a, C> as embedded_hal::Pwm>::Channel;
+
+    /// Sets the throttle of the  motor on the specified channel
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use devices::esc::pwm::PwmComboController;
+    /// use devices::esc::SpeedController;
+    ///
+    /// let p = embassy_stm32::init(Default::default());
+    /// let mut esc = PwmComboController::new(p.TIM1, p.PA8, p.PA9, p.PA10, p.PA11);
+    /// esc.set_throttle_ch(1500, Channel::Ch1);
+    /// ```
+    fn set_throttle_ch(&mut self, value: Self::Duty, channel: Self::Channel) {
+        self.pwm.set_duty(channel, value);
     }
 }
